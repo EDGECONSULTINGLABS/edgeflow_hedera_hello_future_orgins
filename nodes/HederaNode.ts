@@ -96,4 +96,6 @@ class HederaNode implements INodeType {
 
 		return [this.helpers.returnJsonArray(returnData)];
 	}
-} 
+}
+
+export { HederaNode }; 
