@@ -120,6 +120,7 @@ export class Hedera implements INodeType {
 		const returnData: IDataObject[] = [];
 
 		for (let i = 0; i < items.length; i++) {
+			let client: Client | null = null;
 			try {
 				const operation = this.getNodeParameter('operation', i) as string;
 				const credentials = await this.getCredentials('hederaApi');
@@ -128,7 +129,7 @@ export class Hedera implements INodeType {
 				const operatorKey = PrivateKey.fromString(credentials.privateKey as string);
 				const network = credentials.network as string;
 
-				const client = network === 'mainnet' ? Client.forMainnet() : Client.forTestnet();
+				client = network === 'mainnet' ? Client.forMainnet() : Client.forTestnet();
 				client.setOperator(operatorId, operatorKey);
 
 				switch (operation) {
@@ -184,20 +185,33 @@ export class Hedera implements INodeType {
 							const response = await axios.get(mirrorNodeUrl);
 							returnData.push(response.data as IDataObject);
 						} catch (axiosError) {
-							returnData.push({ 
-								error: 'Failed to fetch account info',
-								details: (axiosError as any).message 
-							});
+							if (this.continueOnFail()) {
+								returnData.push({
+									error: 'Failed to fetch account info',
+									details: (axiosError as any).message
+								});
+							} else {
+								throw new Error(`Failed to fetch account info: ${(axiosError as any).message}`);
+							}
 						}
 						break;
 				}
 			} catch (error) {
 				if (this.continueOnFail()) {
 					const errorData: IDataObject = { error: (error as Error).message };
-					returnData.push({ json: errorData });
+					returnData.push(errorData);
 					continue;
 				}
 				throw error;
+			} finally {
+				// Always close the client to prevent resource leaks
+				if (client) {
+					try {
+						client.close();
+					} catch (closeError) {
+						// Ignore errors during cleanup
+					}
+				}
 			}
 		}
 

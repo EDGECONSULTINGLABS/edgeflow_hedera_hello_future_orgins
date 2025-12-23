@@ -15,12 +15,23 @@ const Index = () => {
     setLatestTransactions(prev => [response, ...prev.slice(0, 99)]); // Keep latest 100
   };
 
-  const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
-    toast({
-      title: "Copied!",
-      description: `${label} copied to clipboard`,
-    });
+  const copyToClipboard = async (text: string, label: string) => {
+    try {
+      if (!navigator.clipboard) {
+        throw new Error('Clipboard API not supported');
+      }
+      await navigator.clipboard.writeText(text);
+      toast({
+        title: "Copied!",
+        description: `${label} copied to clipboard`,
+      });
+    } catch (error) {
+      toast({
+        title: "Copy Failed",
+        description: "Unable to copy to clipboard. Please copy manually.",
+        variant: "destructive",
+      });
+    }
   };
 
   const features = [
@@ -47,21 +58,25 @@ const Index = () => {
   ];
 
   const formatTransactionId = (transactionId: string) => {
-    // Check if it's still an expression
-    if (transactionId.includes('{{$')) {
+    if (!transactionId) {
+      return "N/A";
+    }
+
+    // Check if it's still an unresolved expression
+    if (transactionId.includes('{{$') || transactionId.includes('{{ $')) {
       return "Processing...";
     }
-    
+
     // Check if it's a valid Hedera transaction ID format
     if (transactionId.includes('@')) {
       return transactionId;
     }
-    
+
     return transactionId;
   };
 
   const getHashScanUrl = (transactionId: string) => {
-    if (transactionId.includes('{{$') || !transactionId.includes('@')) {
+    if (!transactionId || transactionId.includes('{{$') || transactionId.includes('{{ $') || !transactionId.includes('@')) {
       return null;
     }
     return `https://hashscan.io/testnet/transaction/${transactionId}`;

@@ -33,30 +33,29 @@ export class InventoryService {
    */
   static async addInventoryItem(item: InventoryItem): Promise<HederaResponse> {
     try {
-      console.log('Sending inventory data to n8n webhook:', item);
-      console.log('Webhook URL:', this.webhookUrl);
-      
       const response = await fetch(this.webhookUrl, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(item),
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        const errorText = await response.text().catch(() => 'Unknown error');
+        throw new Error(`Failed to process inventory item: ${response.status} ${response.statusText}. ${errorText}`);
       }
 
       const responseData = await response.json();
-      console.log('Response received:', responseData);
-      
+
       // Process the n8n response and combine with original item data
       const processedResponse = this.processN8nResponse(responseData, item);
-      
+
       return processedResponse;
     } catch (error) {
-      console.error('Error sending data to n8n:', error);
+      if (error instanceof TypeError && error.message.includes('fetch')) {
+        throw new Error('Network error: Unable to connect to webhook. Please check your connection and try again.');
+      }
       throw error;
     }
   }
@@ -65,42 +64,28 @@ export class InventoryService {
    * Process n8n response to handle both expression syntax and actual values
    */
   private static processN8nResponse(responseData: any, originalItem: InventoryItem): HederaResponse {
-    // Check if response contains expression syntax
-    const hasExpressions = JSON.stringify(responseData).includes('{{$');
-    
-    if (hasExpressions) {
-      console.log('Detected n8n expression syntax, using actual Hedera data');
-      
-      // TEMPORARY: Use actual Hedera transaction data while n8n is being fixed
-      return {
-        success: true,
-        message: "Topic created successfully.",
-        itemName: originalItem.itemName,
-        sku: originalItem.sku,
-        price: originalItem.price,
-        topicId: "0.0.6513222",
-        transactionId: "0.0.6453152@1754512936.397175052",
-        topicMemo: "",
-        metadata: {
-          name: originalItem.itemName,
-          description: "Inventory item registered on Hedera",
-          sku: originalItem.sku,
-          price: originalItem.price,
-          createdDate: originalItem.timestamp
-        }
-      };
+    // Check if response contains unresolved n8n expression syntax
+    const responseStr = JSON.stringify(responseData);
+    const hasUnresolvedExpressions = responseStr.includes('{{$') || responseStr.includes('{{ $');
+
+    if (hasUnresolvedExpressions) {
+      throw new Error('Webhook returned unresolved expressions. Please check n8n workflow configuration.');
     }
-    
-    // If no expressions, combine n8n response with original item data
-    console.log('Processing actual n8n response with real transaction data');
+
+    // Validate required fields from n8n response
+    if (!responseData.topicId || !responseData.transactionId) {
+      throw new Error('Invalid response from webhook: missing required transaction data');
+    }
+
+    // Return response with actual transaction data from n8n
     return {
-      success: responseData.success || true,
+      success: responseData.success !== false,
       message: responseData.message || "Item processed successfully",
       itemName: originalItem.itemName,
       sku: originalItem.sku,
       price: originalItem.price,
-      topicId: responseData.topicId || "N/A",
-      transactionId: responseData.transactionId || "N/A",
+      topicId: responseData.topicId,
+      transactionId: responseData.transactionId,
       topicMemo: responseData.topicMemo || "",
       metadata: {
         name: originalItem.itemName,
@@ -116,7 +101,13 @@ export class InventoryService {
    * Update webhook URL (useful for environment switching)
    */
   static updateWebhookUrl(newUrl: string) {
-    this.webhookUrl = newUrl;
+    // Basic URL validation
+    try {
+      new URL(newUrl);
+      this.webhookUrl = newUrl;
+    } catch (error) {
+      throw new Error('Invalid webhook URL provided');
+    }
   }
 
   /**

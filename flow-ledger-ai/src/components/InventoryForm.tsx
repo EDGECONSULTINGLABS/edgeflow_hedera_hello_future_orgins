@@ -69,11 +69,11 @@ const InventoryForm = ({ onTransactionComplete }: InventoryFormProps) => {
       }
 
     } catch (error) {
-      console.error('Detailed error sending data to n8n:', error);
-      
+      const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred';
+
       toast({
-        title: "Error Details",
-        description: `${error.message}`,
+        title: "Error",
+        description: errorMessage,
         variant: "destructive",
       });
     } finally {
